@@ -12,8 +12,19 @@ import type {Fiber} from './ReactInternalTypes';
 import type {StackCursor} from './ReactFiberStack';
 import type {SuspenseState} from './ReactFiberSuspenseComponent';
 
-import {enableSuspenseAvoidThisFallback} from 'shared/ReactFeatureFlags';
+import {
+  enableSuspenseAvoidThisFallback,
+  disableClientCache,
+} from 'shared/ReactFeatureFlags';
 import {createCursor, push, pop} from './ReactFiberStack';
+import type {ClientCache} from './ReactInternalTypes';
+
+import {
+  pushBoundaryClientCaches,
+  pushOffscreenClientCaches,
+  reuseClientCacheContentOnStack,
+  popClientCacheContent,
+} from './ReactFiberClientCache';
 import {isCurrentTreeHidden} from './ReactFiberHiddenContext';
 import {OffscreenComponent} from './ReactWorkTags';
 
@@ -40,7 +51,14 @@ export function getShellBoundary(): Fiber | null {
   return shellBoundary;
 }
 
-export function pushPrimaryTreeSuspenseHandler(handler: Fiber): void {
+// A boundary that's dehydrated passes the client caches its state holds.
+export function pushPrimaryTreeSuspenseHandler(
+  handler: Fiber,
+  heldClientCaches: $ReadOnlyArray<ClientCache> | null,
+): void {
+  if (!disableClientCache) {
+    pushBoundaryClientCaches(handler, heldClientCaches);
+  }
   // TODO: Pass as argument
   const current = handler.alternate;
   const props: SuspenseProps = handler.pendingProps;
@@ -101,14 +119,26 @@ export function pushPrimaryTreeSuspenseHandler(handler: Fiber): void {
   }
 }
 
-export function pushFallbackTreeSuspenseHandler(fiber: Fiber): void {
+export function pushFallbackTreeSuspenseHandler(
+  fiber: Fiber,
+  heldClientCaches: $ReadOnlyArray<ClientCache> | null,
+): void {
+  if (!disableClientCache) {
+    pushBoundaryClientCaches(fiber, heldClientCaches);
+  }
   // We're about to render the fallback. If something in the fallback suspends,
   // it's akin to throwing inside of a `catch` block. This boundary should not
   // capture. Reuse the existing handler on the stack.
   reuseSuspenseHandlerOnStack(fiber);
 }
 
-export function pushDehydratedActivitySuspenseHandler(fiber: Fiber): void {
+export function pushDehydratedActivitySuspenseHandler(
+  fiber: Fiber,
+  heldClientCaches: $ReadOnlyArray<ClientCache> | null,
+): void {
+  if (!disableClientCache) {
+    pushBoundaryClientCaches(fiber, heldClientCaches);
+  }
   // This is called when hydrating an Activity boundary. We can just leave it
   // dehydrated if it suspends.
   // A SuspenseList context is only pushed here to avoid a push/pop mismatch.
@@ -125,6 +155,9 @@ export function pushDehydratedActivitySuspenseHandler(fiber: Fiber): void {
 
 export function pushOffscreenSuspenseHandler(fiber: Fiber): void {
   if (fiber.tag === OffscreenComponent) {
+    if (!disableClientCache) {
+      pushOffscreenClientCaches(fiber, true);
+    }
     // A SuspenseList context is only pushed here to avoid a push/pop mismatch.
     // Reuse the current value on the stack.
     // TODO: We can avoid needing to push here by by forking popSuspenseHandler
@@ -138,8 +171,23 @@ export function pushOffscreenSuspenseHandler(fiber: Fiber): void {
     }
   } else {
     // This is a LegacyHidden component.
+    if (!disableClientCache) {
+      reuseClientCacheContentOnStack(fiber);
+    }
     reuseSuspenseHandlerOnStack(fiber);
   }
+}
+
+// For an Offscreen or LegacyHidden fiber whose content is visible.
+export function pushVisibleOffscreenSuspenseHandler(fiber: Fiber): void {
+  if (!disableClientCache) {
+    if (fiber.tag === OffscreenComponent) {
+      pushOffscreenClientCaches(fiber, false);
+    } else {
+      reuseClientCacheContentOnStack(fiber);
+    }
+  }
+  reuseSuspenseHandlerOnStack(fiber);
 }
 
 export function reuseSuspenseHandlerOnStack(fiber: Fiber) {
@@ -158,6 +206,9 @@ export function popSuspenseHandler(fiber: Fiber): void {
     shellBoundary = null;
   }
   pop(suspenseStackCursor, fiber);
+  if (!disableClientCache) {
+    popClientCacheContent(fiber);
+  }
 }
 
 // SuspenseList context

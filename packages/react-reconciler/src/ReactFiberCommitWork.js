@@ -56,6 +56,7 @@ import {
   enableComponentPerformanceTrack,
   enableViewTransition,
   enableDefaultTransitionIndicator,
+  disableClientCache,
 } from 'shared/ReactFeatureFlags';
 import {
   FunctionComponent,
@@ -230,6 +231,12 @@ import {
   commitProfilerPostCommit,
   commitRootCallbacks,
 } from './ReactFiberCommitEffects';
+import {
+  enterBoundaryClientCachesInCommit,
+  enterOffscreenClientCachesInCommit,
+  leaveClientCachesInCommit,
+  commitClientCachesOfWaitingBoundary,
+} from './ReactFiberClientCache';
 import {
   commitHostMount,
   commitHostHydratedInstance,
@@ -2416,7 +2423,18 @@ function commitMutationEffectsOnFiber(
       break;
     }
     case ActivityComponent: {
+      let prevClientCacheContent = null;
+      if (!disableClientCache) {
+        const prevState: ActivityState | null =
+          current !== null ? current.memoizedState : null;
+        prevClientCacheContent = enterBoundaryClientCachesInCommit(
+          prevState !== null ? prevState.clientCaches : null,
+        );
+      }
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
+      if (!disableClientCache) {
+        leaveClientCachesInCommit(prevClientCacheContent);
+      }
       commitReconciliationEffects(finishedWork, lanes);
       if (flags & Update) {
         const retryQueue: RetryQueue | null = finishedWork.updateQueue as any;
@@ -2428,7 +2446,34 @@ function commitMutationEffectsOnFiber(
       break;
     }
     case SuspenseComponent: {
+      let prevClientCacheContent = null;
+      if (!disableClientCache) {
+        const prevState: SuspenseState | null =
+          current !== null ? current.memoizedState : null;
+        const nextState: SuspenseState | null = finishedWork.memoizedState;
+        // Before the commit enters the content, so the content's own
+        // boundaries see what this one holds.
+        if (nextState !== null && nextState.dehydrated === null) {
+          const primaryChild: Fiber = finishedWork.child as any;
+          if (prevState !== null && prevState.dehydrated !== null) {
+            // A dehydrated boundary that falls back on the client. Its
+            // content still waits on what the boundary held. The state
+            // already counted as a fallback, so the content isn't marked
+            // with a visibility change.
+            const offscreenInstance: OffscreenInstance = primaryChild.stateNode;
+            offscreenInstance._clientCaches = prevState.clientCaches;
+          } else if (prevState === null) {
+            commitClientCachesOfWaitingBoundary(primaryChild);
+          }
+        }
+        prevClientCacheContent = enterBoundaryClientCachesInCommit(
+          prevState !== null ? prevState.clientCaches : null,
+        );
+      }
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
+      if (!disableClientCache) {
+        leaveClientCachesInCommit(prevClientCacheContent);
+      }
       commitReconciliationEffects(finishedWork, lanes);
 
       // TODO: We should mark a flag on the Suspense fiber itself, rather than
@@ -2494,7 +2539,22 @@ function commitMutationEffectsOnFiber(
       offscreenDirectParentIsHidden =
         prevOffscreenDirectParentIsHidden || isHidden;
       offscreenSubtreeWasHidden = prevOffscreenSubtreeWasHidden || wasHidden;
+      let prevClientCacheContent = null;
+      if (!disableClientCache) {
+        if (flags & Visibility && !isHidden) {
+          // Shown content lets go of what it held.
+          const offscreenInstance: OffscreenInstance = finishedWork.stateNode;
+          offscreenInstance._clientCaches = null;
+        }
+        prevClientCacheContent = enterOffscreenClientCachesInCommit(
+          finishedWork,
+          isHidden,
+        );
+      }
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
+      if (!disableClientCache) {
+        leaveClientCachesInCommit(prevClientCacheContent);
+      }
       offscreenSubtreeWasHidden = prevOffscreenSubtreeWasHidden;
       offscreenDirectParentIsHidden = prevOffscreenDirectParentIsHidden;
       offscreenSubtreeIsHidden = prevOffscreenSubtreeIsHidden;

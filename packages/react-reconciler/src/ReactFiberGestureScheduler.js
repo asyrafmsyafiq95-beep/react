@@ -19,6 +19,7 @@ import {
   markRootFinished,
   NoLane,
   NoLanes,
+  setRootPendingLanes,
 } from './ReactFiberLane';
 import {
   ensureRootIsScheduled,
@@ -237,7 +238,7 @@ export function stopCommittedGesture(root: FiberRoot) {
       // Gestures don't clear their lanes while the gesture is still active but it
       // might not be scheduled to do any more renders and so we shouldn't schedule
       // any more gesture lane work until a new gesture is scheduled.
-      root.pendingLanes &= ~GestureLane;
+      setRootPendingLanes(root, root.pendingLanes & ~GestureLane);
     } else {
       nextGesture.prev = null;
     }

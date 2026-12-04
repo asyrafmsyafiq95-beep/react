@@ -8,7 +8,7 @@
  */
 
 import type {Wakeable, SuspenseListTailMode} from 'shared/ReactTypes';
-import type {Fiber} from './ReactInternalTypes';
+import type {Fiber, ClientCache} from './ReactInternalTypes';
 import type {SuspenseInstance} from './ReactFiberConfig';
 import type {Lane} from './ReactFiberLane';
 import type {TreeContext} from './ReactFiberTreeContext';
@@ -40,6 +40,9 @@ export type SuspenseState = {
   retryLane: Lane,
   // Stashed Errors that happened while attempting to hydrate this boundary.
   hydrationErrors: Array<CapturedValue<mixed>> | null,
+  // The client caches a dehydrated boundary holds while it waits to hydrate.
+  // Its hydration continues the render that mounted it. Null otherwise.
+  clientCaches: null | $ReadOnlyArray<ClientCache>,
 };
 
 export type SuspenseListRenderState = {

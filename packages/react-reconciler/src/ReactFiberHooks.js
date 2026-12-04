@@ -73,7 +73,11 @@ import {
   ContinuousEventPriority,
   higherEventPriority,
 } from './ReactEventPriorities';
-import {readContext, checkIfContextChanged} from './ReactFiberNewContext';
+import {
+  readContext,
+  checkIfContextChanged,
+  peekLastContextDependency,
+} from './ReactFiberNewContext';
 import {HostRoot, HostComponent} from './ReactWorkTags';
 import {
   LayoutStatic as LayoutStaticEffect,
@@ -1122,6 +1126,48 @@ function resetFunctionComponentUpdateQueue(
     // the cache when other properties are reset.
     updateQueue.memoCache.index = 0;
   }
+}
+
+// A cached function's call is bracketed so the client cache can tell whether
+// it used a hook. Every stateful hook moves the work-in-progress hook, `use` of
+// a thenable moves the thenable index, every context read appends a
+// dependency, and `useMemoCache` moves the memo cache index. The mark is what
+// they were when the call started.
+type ClientCacheCallMark = {
+  hook: Hook | null,
+  thenableIndex: number,
+  contextDependency: mixed,
+  memoCacheIndex: number,
+};
+
+function getMemoCacheIndex(): number {
+  // Null outside a function component's render, e.g. in a class component's.
+  const fiber: Fiber | null = currentlyRenderingFiber;
+  if (fiber === null) {
+    return 0;
+  }
+  const updateQueue: FunctionComponentUpdateQueue | null =
+    fiber.updateQueue as any;
+  const memoCache = updateQueue !== null ? updateQueue.memoCache : null;
+  return memoCache != null ? memoCache.index : 0;
+}
+
+export function startClientCacheCall(): ClientCacheCallMark {
+  return {
+    hook: workInProgressHook,
+    thenableIndex: thenableIndexCounter,
+    contextDependency: peekLastContextDependency(),
+    memoCacheIndex: getMemoCacheIndex(),
+  };
+}
+
+export function finishClientCacheCall(mark: ClientCacheCallMark): boolean {
+  return (
+    mark.hook !== workInProgressHook ||
+    mark.thenableIndex !== thenableIndexCounter ||
+    mark.contextDependency !== peekLastContextDependency() ||
+    mark.memoCacheIndex !== getMemoCacheIndex()
+  );
 }
 
 function useThenable<T>(thenable: Thenable<T>): T {

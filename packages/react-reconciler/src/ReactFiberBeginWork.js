@@ -186,7 +186,7 @@ import {
   pushFallbackTreeSuspenseHandler,
   pushDehydratedActivitySuspenseHandler,
   pushOffscreenSuspenseHandler,
-  reuseSuspenseHandlerOnStack,
+  pushVisibleOffscreenSuspenseHandler,
   popSuspenseHandler,
 } from './ReactFiberSuspenseContext';
 import {
@@ -678,6 +678,7 @@ function updateOffscreenComponent(
       _pendingMarkers: null,
       _retryCache: null,
       _transitions: null,
+      _clientCaches: null,
     };
     workInProgress.stateNode = primaryChildInstance;
   }
@@ -828,7 +829,7 @@ function updateOffscreenComponent(
         };
       }
       pushHiddenContext(workInProgress, hiddenContext);
-      reuseSuspenseHandlerOnStack(workInProgress);
+      pushVisibleOffscreenSuspenseHandler(workInProgress);
 
       // Since we're not hidden anymore, reset the state
       workInProgress.memoizedState = null;
@@ -843,7 +844,7 @@ function updateOffscreenComponent(
       // We're about to bail out, but we need to push this to the stack anyway
       // to avoid a push/pop misalignment.
       reuseHiddenContextOnStack(workInProgress);
-      reuseSuspenseHandlerOnStack(workInProgress);
+      pushVisibleOffscreenSuspenseHandler(workInProgress);
     }
   }
 
@@ -864,6 +865,7 @@ function bailoutOffscreenComponent(
       _pendingMarkers: null,
       _retryCache: null,
       _transitions: null,
+      _clientCaches: null,
     };
     workInProgress.stateNode = primaryChildInstance;
   }
@@ -1076,7 +1078,10 @@ function updateDehydratedActivityComponent(
 ): null | Fiber {
   // We'll handle suspending since if something suspends we can just leave
   // it dehydrated. We push early and then pop if we enter non-dehydrated attempts.
-  pushDehydratedActivitySuspenseHandler(workInProgress);
+  pushDehydratedActivitySuspenseHandler(
+    workInProgress,
+    activityState.clientCaches,
+  );
   if (!didSuspend) {
     // This is the first render pass. Attempt to hydrate.
 
@@ -1264,7 +1269,7 @@ function updateActivityComponent(
       } else {
         // We must push the suspense handler context *before* attempting to
         // hydrate, to avoid a mismatch in case it errors.
-        pushDehydratedActivitySuspenseHandler(workInProgress);
+        pushDehydratedActivitySuspenseHandler(workInProgress, null);
         const dehydrated: ActivityInstance =
           claimNextHydratableActivityInstance(workInProgress);
         return mountDehydratedActivityComponent(
@@ -2240,6 +2245,7 @@ const SUSPENDED_MARKER: SuspenseState = {
   treeContext: null,
   retryLane: NoLane,
   hydrationErrors: null,
+  clientCaches: null,
 };
 
 function mountSuspenseOffscreenState(renderLanes: Lanes): OffscreenState {
@@ -2363,9 +2369,9 @@ function updateSuspenseComponent(
       // We must push the suspense handler context *before* attempting to
       // hydrate, to avoid a mismatch in case it errors.
       if (showFallback) {
-        pushPrimaryTreeSuspenseHandler(workInProgress);
+        pushPrimaryTreeSuspenseHandler(workInProgress, null);
       } else {
-        pushFallbackTreeSuspenseHandler(workInProgress);
+        pushFallbackTreeSuspenseHandler(workInProgress, null);
       }
       // This throws if we fail to hydrate.
       const dehydrated: SuspenseInstance =
@@ -2381,7 +2387,7 @@ function updateSuspenseComponent(
     const nextFallbackChildren = nextProps.fallback;
 
     if (showFallback) {
-      pushFallbackTreeSuspenseHandler(workInProgress);
+      pushFallbackTreeSuspenseHandler(workInProgress, null);
 
       mountSuspenseFallbackChildren(
         workInProgress,
@@ -2423,7 +2429,7 @@ function updateSuspenseComponent(
       // This is a CPU-bound tree. Skip this tree and show a placeholder to
       // unblock the surrounding content. Then immediately retry after the
       // initial commit.
-      pushFallbackTreeSuspenseHandler(workInProgress);
+      pushFallbackTreeSuspenseHandler(workInProgress, null);
       mountSuspenseFallbackChildren(
         workInProgress,
         nextPrimaryChildren,
@@ -2453,7 +2459,7 @@ function updateSuspenseComponent(
       workInProgress.lanes = SomeRetryLane;
       return bailoutOffscreenComponent(null, primaryChildFragment);
     } else {
-      pushPrimaryTreeSuspenseHandler(workInProgress);
+      pushPrimaryTreeSuspenseHandler(workInProgress, null);
       return mountSuspensePrimaryChildren(
         workInProgress,
         nextPrimaryChildren,
@@ -2482,7 +2488,7 @@ function updateSuspenseComponent(
     }
 
     if (showFallback) {
-      pushFallbackTreeSuspenseHandler(workInProgress);
+      pushFallbackTreeSuspenseHandler(workInProgress, null);
 
       const nextFallbackChildren = nextProps.fallback;
       const nextPrimaryChildren = nextProps.children;
@@ -2563,7 +2569,7 @@ function updateSuspenseComponent(
         markRenderDerivedCause(workInProgress);
       }
 
-      pushPrimaryTreeSuspenseHandler(workInProgress);
+      pushPrimaryTreeSuspenseHandler(workInProgress, null);
 
       const nextPrimaryChildren = nextProps.children;
       const primaryChildFragment = updateSuspensePrimaryChildren(
@@ -2835,7 +2841,7 @@ function updateDehydratedSuspenseComponent(
 ): null | Fiber {
   if (!didSuspend) {
     // This is the first render pass. Attempt to hydrate.
-    pushPrimaryTreeSuspenseHandler(workInProgress);
+    pushPrimaryTreeSuspenseHandler(workInProgress, suspenseState.clientCaches);
 
     // We should never be hydrating at this point because it is the first pass,
     // but after we've already committed once.
@@ -3021,7 +3027,10 @@ function updateDehydratedSuspenseComponent(
     if (workInProgress.flags & ForceClientRender) {
       // Something errored during hydration. Try again without hydrating.
       // The error should've already been logged in throwException.
-      pushPrimaryTreeSuspenseHandler(workInProgress);
+      pushPrimaryTreeSuspenseHandler(
+        workInProgress,
+        suspenseState.clientCaches,
+      );
       workInProgress.flags &= ~ForceClientRender;
       return retrySuspenseComponentWithoutHydrating(
         current,
@@ -3035,7 +3044,10 @@ function updateDehydratedSuspenseComponent(
       // Leave the existing child in place.
 
       // Push to avoid a mismatch
-      pushFallbackTreeSuspenseHandler(workInProgress);
+      pushFallbackTreeSuspenseHandler(
+        workInProgress,
+        suspenseState.clientCaches,
+      );
 
       workInProgress.child = current.child;
       // The dehydrated completion pass expects this flag to be there
@@ -3045,7 +3057,10 @@ function updateDehydratedSuspenseComponent(
     } else {
       // Suspended but we should no longer be in dehydrated mode.
       // Therefore we now have to render the fallback.
-      pushFallbackTreeSuspenseHandler(workInProgress);
+      pushFallbackTreeSuspenseHandler(
+        workInProgress,
+        suspenseState.clientCaches,
+      );
 
       const nextPrimaryChildren = nextProps.children;
       const nextFallbackChildren = nextProps.fallback;
@@ -3861,7 +3876,10 @@ function attemptEarlyBailoutIfNoScheduledUpdate(
         // been unsuspended it has committed as a hydrated Activity component.
         // If it needs to be retried, it should have work scheduled on it.
         workInProgress.flags |= DidCapture;
-        pushDehydratedActivitySuspenseHandler(workInProgress);
+        pushDehydratedActivitySuspenseHandler(
+          workInProgress,
+          state.clientCaches,
+        );
         return null;
       }
       break;
@@ -3872,7 +3890,7 @@ function attemptEarlyBailoutIfNoScheduledUpdate(
         if (state.dehydrated !== null) {
           // We're not going to render the children, so this is just to maintain
           // push/pop symmetry
-          pushPrimaryTreeSuspenseHandler(workInProgress);
+          pushPrimaryTreeSuspenseHandler(workInProgress, state.clientCaches);
           // We know that this component will suspend again because if it has
           // been unsuspended it has committed as a resolved Suspense component.
           // If it needs to be retried, it should have work scheduled on it.
@@ -3909,7 +3927,7 @@ function attemptEarlyBailoutIfNoScheduledUpdate(
         } else {
           // The primary child fragment does not have pending work marked
           // on it
-          pushPrimaryTreeSuspenseHandler(workInProgress);
+          pushPrimaryTreeSuspenseHandler(workInProgress, null);
           // The primary children do not have pending work with sufficient
           // priority. Bailout.
           const child = bailoutOnAlreadyFinishedWork(
@@ -3929,7 +3947,7 @@ function attemptEarlyBailoutIfNoScheduledUpdate(
           }
         }
       } else {
-        pushPrimaryTreeSuspenseHandler(workInProgress);
+        pushPrimaryTreeSuspenseHandler(workInProgress, null);
       }
       break;
     }

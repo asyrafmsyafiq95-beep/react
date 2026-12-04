@@ -554,6 +554,11 @@ export function readContext<T>(context: ReactContext<T>): T {
   return readContextForConsumer(currentlyRenderingFiber, context);
 }
 
+// The last context the rendering component read. Changes with every read.
+export function peekLastContextDependency(): mixed {
+  return lastContextDependency;
+}
+
 export function readContextDuringReconciliation<T>(
   consumer: Fiber,
   context: ReactContext<T>,
