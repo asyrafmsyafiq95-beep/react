@@ -58,6 +58,7 @@ import {
   enableViewTransition,
   enableGestureTransition,
   enableDefaultTransitionIndicator,
+  disableClientCache,
 } from 'shared/ReactFeatureFlags';
 import {resetOwnerStackLimit} from 'shared/ReactOwnerStackReset';
 import ReactSharedInternals from 'shared/ReactSharedInternals';
@@ -265,6 +266,11 @@ import {
   ContextOnlyDispatcher,
 } from './ReactFiberHooks';
 import {DefaultAsyncDispatcher} from './ReactFiberAsyncDispatcher';
+import {
+  resetClientCacheForRender,
+  startClientCacheCommit,
+  finishClientCacheCommit,
+} from './ReactFiberClientCache';
 import {
   createCapturedValueAtFiber,
   type CapturedValue,
@@ -866,6 +872,21 @@ export function requestUpdateLane(fiber: Fiber): Lane {
     clearUseWarnings();
   }
   return eventPriorityToLane(priority);
+}
+
+// The lane whose cache `cache()` uses outside a render: the lane an update
+// scheduled right there would take. Inside `startTransition` that's the
+// event's transition lane, inside `startGestureTransition` the gesture's lane,
+// and otherwise the event's priority lane.
+export function requestClientCacheLane(): Lane {
+  const transition = requestCurrentTransition();
+  if (transition !== null) {
+    if (enableGestureTransition && transition.gesture) {
+      return GestureLane;
+    }
+    return requestTransitionLane(transition);
+  }
+  return eventPriorityToLane(resolveUpdatePriority());
 }
 
 export function requestDeferredLane(): Lane {
@@ -2240,6 +2261,9 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   const rootWorkInProgress = createWorkInProgress(root.current, null);
   workInProgress = rootWorkInProgress;
   workInProgressRootRenderLanes = lanes;
+  if (!disableClientCache) {
+    resetClientCacheForRender(lanes);
+  }
   workInProgressSuspendedReason = NotSuspended;
   workInProgressThrownValue = null;
   workInProgressRootDidSkipSuspendedSiblings = false;
@@ -3745,6 +3769,11 @@ function commitRoot(
     remainingLanes &= ~GestureLane;
   }
 
+  if (!disableClientCache) {
+    // The lanes' caches stay until the layout phase, which a view transition
+    // can put in a later task.
+    startClientCacheCommit(lanes);
+  }
   markRootFinished(
     root,
     lanes,
@@ -4144,6 +4173,10 @@ function flushLayoutEffects(): void {
       pendingDelayedCommitReason === ABORTED_VIEW_TRANSITION_COMMIT,
       workInProgressUpdateTask,
     );
+  }
+
+  if (!disableClientCache) {
+    finishClientCacheCommit();
   }
 
   pendingEffectsStatus = PENDING_AFTER_MUTATION_PHASE;

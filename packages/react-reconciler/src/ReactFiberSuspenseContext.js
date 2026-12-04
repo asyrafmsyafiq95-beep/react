@@ -12,8 +12,16 @@ import type {Fiber} from './ReactInternalTypes';
 import type {StackCursor} from './ReactFiberStack';
 import type {SuspenseState} from './ReactFiberSuspenseComponent';
 
-import {enableSuspenseAvoidThisFallback} from 'shared/ReactFeatureFlags';
+import {
+  enableSuspenseAvoidThisFallback,
+  disableClientCache,
+} from 'shared/ReactFeatureFlags';
 import {createCursor, push, pop} from './ReactFiberStack';
+import {
+  pushBoundaryClientCaches,
+  pushOffscreenClientCaches,
+  popClientCacheContent,
+} from './ReactFiberClientCache';
 import {isCurrentTreeHidden} from './ReactFiberHiddenContext';
 import {OffscreenComponent} from './ReactWorkTags';
 
@@ -41,6 +49,9 @@ export function getShellBoundary(): Fiber | null {
 }
 
 export function pushPrimaryTreeSuspenseHandler(handler: Fiber): void {
+  if (!disableClientCache) {
+    pushBoundaryClientCaches(handler);
+  }
   // TODO: Pass as argument
   const current = handler.alternate;
   const props: SuspenseProps = handler.pendingProps;
@@ -102,13 +113,20 @@ export function pushPrimaryTreeSuspenseHandler(handler: Fiber): void {
 }
 
 export function pushFallbackTreeSuspenseHandler(fiber: Fiber): void {
+  if (!disableClientCache) {
+    pushBoundaryClientCaches(fiber);
+  }
   // We're about to render the fallback. If something in the fallback suspends,
   // it's akin to throwing inside of a `catch` block. This boundary should not
   // capture. Reuse the existing handler on the stack.
-  reuseSuspenseHandlerOnStack(fiber);
+  push(suspenseStackCursor, suspenseStackCursor.current, fiber);
+  push(suspenseHandlerStackCursor, getSuspenseHandler(), fiber);
 }
 
 export function pushDehydratedActivitySuspenseHandler(fiber: Fiber): void {
+  if (!disableClientCache) {
+    pushBoundaryClientCaches(fiber);
+  }
   // This is called when hydrating an Activity boundary. We can just leave it
   // dehydrated if it suspends.
   // A SuspenseList context is only pushed here to avoid a push/pop mismatch.
@@ -124,6 +142,9 @@ export function pushDehydratedActivitySuspenseHandler(fiber: Fiber): void {
 }
 
 export function pushOffscreenSuspenseHandler(fiber: Fiber): void {
+  if (!disableClientCache) {
+    pushOffscreenClientCaches(fiber, true);
+  }
   if (fiber.tag === OffscreenComponent) {
     // A SuspenseList context is only pushed here to avoid a push/pop mismatch.
     // Reuse the current value on the stack.
@@ -138,11 +159,15 @@ export function pushOffscreenSuspenseHandler(fiber: Fiber): void {
     }
   } else {
     // This is a LegacyHidden component.
-    reuseSuspenseHandlerOnStack(fiber);
+    push(suspenseStackCursor, suspenseStackCursor.current, fiber);
+    push(suspenseHandlerStackCursor, getSuspenseHandler(), fiber);
   }
 }
 
 export function reuseSuspenseHandlerOnStack(fiber: Fiber) {
+  if (!disableClientCache) {
+    pushOffscreenClientCaches(fiber, false);
+  }
   push(suspenseStackCursor, suspenseStackCursor.current, fiber);
   push(suspenseHandlerStackCursor, getSuspenseHandler(), fiber);
 }
@@ -158,6 +183,9 @@ export function popSuspenseHandler(fiber: Fiber): void {
     shellBoundary = null;
   }
   pop(suspenseStackCursor, fiber);
+  if (!disableClientCache) {
+    popClientCacheContent(fiber);
+  }
 }
 
 // SuspenseList context

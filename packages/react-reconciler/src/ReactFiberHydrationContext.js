@@ -65,7 +65,9 @@ import {
   validateHydratableInstance,
   validateHydratableTextInstance,
 } from './ReactFiberConfig';
+import {disableClientCache} from 'shared/ReactFeatureFlags';
 import {OffscreenLane} from './ReactFiberLane';
+import {getClientCachesOfPosition} from './ReactFiberClientCache';
 import {
   getSuspendedTreeContext,
   restoreSuspendedTreeContext,
@@ -324,6 +326,10 @@ function tryHydrateActivity(
       treeContext: getSuspendedTreeContext(),
       retryLane: OffscreenLane,
       hydrationErrors: null,
+      // It waits from the commit that mounts it, and hydrating it continues
+      // this render. The state is new in this render, so a render that
+      // doesn't commit drops it.
+      clientCaches: disableClientCache ? null : getClientCachesOfPosition(),
     };
     fiber.memoizedState = activityState;
     // Store the dehydrated fragment as a child fiber.
@@ -359,6 +365,10 @@ function tryHydrateSuspense(
       treeContext: getSuspendedTreeContext(),
       retryLane: OffscreenLane,
       hydrationErrors: null,
+      // It waits from the commit that mounts it, and hydrating it continues
+      // this render. The state is new in this render, so a render that
+      // doesn't commit drops it.
+      clientCaches: disableClientCache ? null : getClientCachesOfPosition(),
     };
     fiber.memoizedState = suspenseState;
     // Store the dehydrated fragment as a child fiber.

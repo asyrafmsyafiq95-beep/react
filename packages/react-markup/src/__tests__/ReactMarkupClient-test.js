@@ -165,7 +165,8 @@ if (!__EXPERIMENTAL__) {
       );
     });
 
-    // @gate disableClientCache
+    // The client cache belongs to the client renderer. Rendering client
+    // components to HTML runs on the server, where `cache` isn't per request.
     it('does NOT support cache yet because it is a client component', async () => {
       let counter = 0;
       const getCount = React.cache(() => {

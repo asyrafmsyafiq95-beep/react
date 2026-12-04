@@ -195,8 +195,9 @@ export const disableLegacyContextForFunctionComponents: boolean = true;
 // Enable the moveBefore() alternative to insertBefore(). This preserves states of moves.
 export const enableMoveBefore: boolean = false;
 
-// Disabled caching behavior of `react/cache` in client runtimes.
-export const disableClientCache: boolean = true;
+// Disables the caching behavior of `cache` in client runtimes. When disabled,
+// `cache` on the client calls the function every time.
+export const disableClientCache: boolean = !__EXPERIMENTAL__;
 
 // Warn on any usage of ReactTestRenderer
 export const enableReactTestRendererWarning: boolean = true;

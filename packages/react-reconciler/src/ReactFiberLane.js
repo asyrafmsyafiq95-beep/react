@@ -28,6 +28,7 @@ import {
   retryLaneExpirationMs,
   enableDefaultTransitionIndicator,
   enableGestureTransition,
+  disableClientCache,
 } from 'shared/ReactFeatureFlags';
 import {isDevToolsPresent} from './ReactFiberDevToolsHook';
 import {clz32} from './clz32';
@@ -767,7 +768,7 @@ export function pickArbitraryLane(lanes: Lanes): Lane {
   return getHighestPriorityLane(lanes);
 }
 
-function pickArbitraryLaneIndex(lanes: Lanes) {
+export function pickArbitraryLaneIndex(lanes: Lanes): number {
   return 31 - clz32(lanes);
 }
 
@@ -816,8 +817,65 @@ export function createLaneMap<T>(initial: T): LaneMap<T> {
   return laneMap;
 }
 
+// Lane numbers are shared by all of a renderer's roots, but pending work is per
+// root. The client cache drops a lane's cache once no root has that lane
+// pending, so we count, for each lane, the roots that have it pending. Every
+// write to `root.pendingLanes` goes through `setRootPendingLanes`.
+const rootCountsByPendingLane: LaneMap<number> = createLaneMap(0);
+let lanesPendingOnAnyRoot: Lanes = NoLanes;
+
+export function setRootPendingLanes(root: FiberRoot, nextLanes: Lanes): void {
+  const prevLanes = root.pendingLanes;
+  root.pendingLanes = nextLanes;
+  if (!disableClientCache) {
+    let changedLanes = prevLanes ^ nextLanes;
+    while (changedLanes !== NoLanes) {
+      const index = pickArbitraryLaneIndex(changedLanes);
+      const lane = 1 << index;
+      changedLanes &= ~lane;
+      if ((nextLanes & lane) !== NoLanes) {
+        if (rootCountsByPendingLane[index]++ === 0) {
+          lanesPendingOnAnyRoot |= lane;
+        }
+      } else {
+        if (--rootCountsByPendingLane[index] === 0) {
+          lanesPendingOnAnyRoot &= ~lane;
+        }
+      }
+    }
+  }
+}
+
+export function getLanesPendingOnAnyRoot(): Lanes {
+  return lanesPendingOnAnyRoot;
+}
+
+// The client cache gives every urgent lane one cache, shared by all roots:
+// the lanes below are kept as SyncLane.
+const UrgentLanes: Lanes =
+  SyncHydrationLane |
+  SyncLane |
+  InputContinuousHydrationLane |
+  InputContinuousLane |
+  DefaultHydrationLane |
+  DefaultLane;
+
+export function getClientCacheLanes(lanes: Lanes): Lanes {
+  return (lanes & UrgentLanes) !== NoLanes
+    ? (lanes & ~UrgentLanes) | SyncLane
+    : lanes;
+}
+
+// Inside content that waits, a render of these lanes does no update's work:
+// a retry lane's render is the boundary's retry, and a hydration lane's or
+// Offscreen render hydrates the content, which continues the render that
+// mounted it. The client cache gives such work only what the content holds.
+export function removeLanesOfWaitingWork(lanes: Lanes): Lanes {
+  return lanes & ~(RetryLanes | OffscreenLane | HydrationLanes);
+}
+
 export function markRootUpdated(root: FiberRoot, updateLane: Lane) {
-  root.pendingLanes |= updateLane;
+  setRootPendingLanes(root, root.pendingLanes | updateLane);
   if (enableDefaultTransitionIndicator) {
     // Mark that this lane might need a loading indicator to be shown.
     root.indicatorLanes |= updateLane & TransitionLanes;
@@ -907,7 +965,7 @@ export function markRootFinished(
   const previouslyPendingLanes = root.pendingLanes;
   const noLongerPendingLanes = previouslyPendingLanes & ~remainingLanes;
 
-  root.pendingLanes = remainingLanes;
+  setRootPendingLanes(root, remainingLanes);
 
   // Let's try everything again
   root.suspendedLanes = NoLanes;
@@ -1011,7 +1069,7 @@ function markSpawnedDeferredLane(
   entangledLanes: Lanes,
 ) {
   // This render spawned a deferred task. Mark it as pending.
-  root.pendingLanes |= spawnedLane;
+  setRootPendingLanes(root, root.pendingLanes | spawnedLane);
   root.suspendedLanes &= ~spawnedLane;
 
   // Entangle the spawned lane with the DeferredLane bit so that we know it
@@ -1073,7 +1131,7 @@ export function upgradePendingLanesToSync(
 ) {
   // Same as upgradePendingLaneToSync but accepts multiple lanes, so it's a
   // bit slower.
-  root.pendingLanes |= SyncLane;
+  setRootPendingLanes(root, root.pendingLanes | SyncLane);
   root.entangledLanes |= SyncLane;
   let lanes = lanesToUpgrade;
   while (lanes) {

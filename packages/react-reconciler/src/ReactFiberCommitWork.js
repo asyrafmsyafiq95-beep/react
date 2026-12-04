@@ -56,6 +56,7 @@ import {
   enableComponentPerformanceTrack,
   enableViewTransition,
   enableDefaultTransitionIndicator,
+  disableClientCache,
 } from 'shared/ReactFeatureFlags';
 import {
   FunctionComponent,
@@ -230,6 +231,13 @@ import {
   commitProfilerPostCommit,
   commitRootCallbacks,
 } from './ReactFiberCommitEffects';
+import {
+  enterBoundaryClientCachesInCommit,
+  enterOffscreenClientCachesInCommit,
+  leaveClientCachesInCommit,
+  commitClientCachesOfHiddenContent,
+  commitClientCachesOfDehydratedBoundary,
+} from './ReactFiberClientCache';
 import {
   commitHostMount,
   commitHostHydratedInstance,
@@ -2416,7 +2424,15 @@ function commitMutationEffectsOnFiber(
       break;
     }
     case ActivityComponent: {
+      let prevClientCacheContent = null;
+      if (!disableClientCache) {
+        prevClientCacheContent =
+          enterBoundaryClientCachesInCommit(finishedWork);
+      }
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
+      if (!disableClientCache) {
+        leaveClientCachesInCommit(prevClientCacheContent);
+      }
       commitReconciliationEffects(finishedWork, lanes);
       if (flags & Update) {
         const retryQueue: RetryQueue | null = finishedWork.updateQueue as any;
@@ -2428,7 +2444,21 @@ function commitMutationEffectsOnFiber(
       break;
     }
     case SuspenseComponent: {
+      let prevClientCacheContent = null;
+      if (!disableClientCache) {
+        if (current !== null) {
+          const prevState: SuspenseState | null = current.memoizedState;
+          if (prevState !== null && prevState.dehydrated !== null) {
+            commitClientCachesOfDehydratedBoundary(finishedWork, prevState);
+          }
+        }
+        prevClientCacheContent =
+          enterBoundaryClientCachesInCommit(finishedWork);
+      }
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
+      if (!disableClientCache) {
+        leaveClientCachesInCommit(prevClientCacheContent);
+      }
       commitReconciliationEffects(finishedWork, lanes);
 
       // TODO: We should mark a flag on the Suspense fiber itself, rather than
@@ -2494,7 +2524,28 @@ function commitMutationEffectsOnFiber(
       offscreenDirectParentIsHidden =
         prevOffscreenDirectParentIsHidden || isHidden;
       offscreenSubtreeWasHidden = prevOffscreenSubtreeWasHidden || wasHidden;
+      let prevClientCacheContent = null;
+      if (!disableClientCache) {
+        // Before the commit enters the content, so the content's own
+        // boundaries see what this one holds.
+        if (flags & Visibility) {
+          if (isHidden) {
+            commitClientCachesOfHiddenContent(finishedWork, lanes);
+          } else {
+            // Shown content lets go of what it held.
+            const offscreenInstance: OffscreenInstance = finishedWork.stateNode;
+            offscreenInstance._clientCaches = null;
+          }
+        }
+        prevClientCacheContent = enterOffscreenClientCachesInCommit(
+          finishedWork,
+          isHidden,
+        );
+      }
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
+      if (!disableClientCache) {
+        leaveClientCachesInCommit(prevClientCacheContent);
+      }
       offscreenSubtreeWasHidden = prevOffscreenSubtreeWasHidden;
       offscreenDirectParentIsHidden = prevOffscreenDirectParentIsHidden;
       offscreenSubtreeIsHidden = prevOffscreenSubtreeIsHidden;

@@ -20,6 +20,7 @@ import {
   enableYieldingBeforePassive,
   enableGestureTransition,
   enableDefaultTransitionIndicator,
+  disableClientCache,
 } from 'shared/ReactFeatureFlags';
 import {
   NoLane,
@@ -83,6 +84,7 @@ import {peekEntangledActionLane} from './ReactFiberAsyncAction';
 
 import noop from 'shared/noop';
 import reportGlobalError from 'shared/reportGlobalError';
+import {endClientCacheEvent} from './ReactFiberClientCache';
 
 import {
   startIsomorphicDefaultIndicatorIfNeeded,
@@ -314,6 +316,12 @@ function processRootScheduleInMicrotask() {
     // Reset Event Transition Lane so that we allocate a new one next time.
     currentEventTransitionLane = NoLane;
     startDefaultTransitionIndicatorIfNeeded();
+  }
+
+  if (!disableClientCache) {
+    // This runs after every commit and every event that scheduled work, so
+    // it's where a lane's cache is dropped once no root has the lane pending.
+    endClientCacheEvent();
   }
 }
 

@@ -73,7 +73,11 @@ import {
   ContinuousEventPriority,
   higherEventPriority,
 } from './ReactEventPriorities';
-import {readContext, checkIfContextChanged} from './ReactFiberNewContext';
+import {
+  readContext,
+  checkIfContextChanged,
+  peekLastContextDependency,
+} from './ReactFiberNewContext';
 import {HostRoot, HostComponent} from './ReactWorkTags';
 import {
   LayoutStatic as LayoutStaticEffect,
@@ -1122,6 +1126,32 @@ function resetFunctionComponentUpdateQueue(
     // the cache when other properties are reset.
     updateQueue.memoCache.index = 0;
   }
+}
+
+// A cached function's call is bracketed so the client cache can tell whether
+// it used a hook. Every hook moves the work-in-progress hook, `use` of a
+// thenable moves the thenable index, and every context read appends a
+// dependency. The mark is what they were when the call started.
+type ClientCacheCallMark = {
+  hook: Hook | null,
+  thenableIndex: number,
+  contextDependency: mixed,
+};
+
+export function startClientCacheCall(): ClientCacheCallMark {
+  return {
+    hook: workInProgressHook,
+    thenableIndex: thenableIndexCounter,
+    contextDependency: peekLastContextDependency(),
+  };
+}
+
+export function finishClientCacheCall(mark: ClientCacheCallMark): boolean {
+  return (
+    mark.hook !== workInProgressHook ||
+    mark.thenableIndex !== thenableIndexCounter ||
+    mark.contextDependency !== peekLastContextDependency()
+  );
 }
 
 function useThenable<T>(thenable: Thenable<T>): T {

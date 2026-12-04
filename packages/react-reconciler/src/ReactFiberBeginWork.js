@@ -678,6 +678,7 @@ function updateOffscreenComponent(
       _pendingMarkers: null,
       _retryCache: null,
       _transitions: null,
+      _clientCaches: null,
     };
     workInProgress.stateNode = primaryChildInstance;
   }
@@ -864,6 +865,7 @@ function bailoutOffscreenComponent(
       _pendingMarkers: null,
       _retryCache: null,
       _transitions: null,
+      _clientCaches: null,
     };
     workInProgress.stateNode = primaryChildInstance;
   }
@@ -2240,6 +2242,7 @@ const SUSPENDED_MARKER: SuspenseState = {
   treeContext: null,
   retryLane: NoLane,
   hydrationErrors: null,
+  clientCaches: null,
 };
 
 function mountSuspenseOffscreenState(renderLanes: Lanes): OffscreenState {

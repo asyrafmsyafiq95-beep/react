@@ -9,6 +9,7 @@
 
 import type {ActivityInstance} from './ReactFiberConfig';
 import type {CapturedValue} from './ReactCapturedValue';
+import type {ClientCache} from './ReactInternalTypes';
 import type {Lane} from './ReactFiberLane';
 import type {TreeContext} from './ReactFiberTreeContext';
 
@@ -22,4 +23,7 @@ export type ActivityState = {
   retryLane: Lane,
   // Stashed Errors that happened while attempting to hydrate this boundary.
   hydrationErrors: Array<CapturedValue<mixed>> | null,
+  // The client caches the boundary holds while it waits to hydrate. Its
+  // hydration continues the render that mounted it.
+  clientCaches: null | $ReadOnlyArray<ClientCache>,
 };
