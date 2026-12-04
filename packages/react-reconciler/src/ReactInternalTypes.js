@@ -35,7 +35,6 @@ import type {
   SuspenseInstance,
   TransitionStatus,
 } from './ReactFiberConfig';
-import type {Cache} from './ReactFiberCacheComponent';
 import type {Transition} from 'react/src/ReactStartTransition';
 import type {TracingMarkerInstance} from './ReactFiberTracingMarkerComponent';
 import type {ConcurrentUpdate} from './ReactFiberConcurrentUpdates';
@@ -259,9 +258,6 @@ type BaseFiberRootProperties = {
 
   entangledLanes: Lanes,
   entanglements: LaneMap<Lanes>,
-
-  pooledCache: Cache | null,
-  pooledCacheLanes: Lanes,
 
   // TODO: In Fizz, id generation is specific to each server config. Maybe we
   // should do this in Fiber, too? Deferring this decision for now because

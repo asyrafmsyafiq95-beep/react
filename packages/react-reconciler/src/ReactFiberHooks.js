@@ -74,7 +74,7 @@ import {
   higherEventPriority,
 } from './ReactEventPriorities';
 import {readContext, checkIfContextChanged} from './ReactFiberNewContext';
-import {HostRoot, CacheComponent, HostComponent} from './ReactWorkTags';
+import {HostRoot, HostComponent} from './ReactWorkTags';
 import {
   LayoutStatic as LayoutStaticEffect,
   Passive as PassiveEffect,
@@ -3644,9 +3644,8 @@ function refreshCache<T>(fiber: Fiber, seedKey: ?() => T, seedValue: T): void {
   let provider = fiber.return;
   while (provider !== null) {
     switch (provider.tag) {
-      case CacheComponent:
       case HostRoot: {
-        // Schedule an update on the cache boundary to trigger a refresh.
+        // Schedule an update on the root to trigger a refresh.
         const lane = requestUpdateLane(provider);
         const refreshUpdate = createLegacyQueueUpdate(lane);
         const root = enqueueLegacyQueueUpdate(provider, refreshUpdate, lane);
@@ -3656,9 +3655,6 @@ function refreshCache<T>(fiber: Fiber, seedKey: ?() => T, seedValue: T): void {
           entangleLegacyQueueTransitions(root, provider, lane);
         }
 
-        // TODO: If a refresh never commits, the new cache created here must be
-        // released. A simple case is start refreshing a cache boundary, but then
-        // unmount that boundary before the refresh completes.
         const seededCache = createCache();
         if (seedKey !== null && seedKey !== undefined && root !== null) {
           if (enableLegacyCache) {

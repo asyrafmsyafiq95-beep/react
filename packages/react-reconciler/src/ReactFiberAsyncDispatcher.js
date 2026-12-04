@@ -26,8 +26,9 @@ function getCacheForType<T>(resourceType: () => T): T {
 }
 
 function cacheSignal(): null | AbortSignal {
-  const cache: Cache = readContext(CacheContext);
-  return cache.controller.signal;
+  // There's no AbortSignal on the client. `cacheSignal()` from the `react`
+  // package returns null without asking.
+  return null;
 }
 
 export const DefaultAsyncDispatcher: AsyncDispatcher = {
