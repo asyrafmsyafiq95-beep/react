@@ -11,7 +11,6 @@ import type {ReactNodeList, Thenable, Wakeable} from 'shared/ReactTypes';
 import type {Lanes} from './ReactFiberLane';
 import type {Transition} from 'react/src/ReactStartTransition';
 import type {TracingMarkerInstance} from './ReactFiberTracingMarkerComponent';
-import type {RetryQueue} from './ReactFiberSuspenseComponent';
 import type {ClientCache} from './ReactInternalTypes';
 
 type OffscreenMode = 'hidden' | 'unstable-defer-without-hiding' | 'visible';
@@ -48,7 +47,7 @@ export type OffscreenState = {
 export type OffscreenQueue = {
   transitions: Array<Transition> | null,
   markerInstances: Array<TracingMarkerInstance> | null,
-  retryQueue: RetryQueue | null,
+  retryQueue: Set<Wakeable> | null,
 };
 
 type OffscreenVisibility = number;
