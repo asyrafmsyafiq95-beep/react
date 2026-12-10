@@ -75,7 +75,7 @@ function getLabel(node) {
   if (node.parent.type === 'LabeledStatement') {
     return node.parent.label.name;
   }
-  return null;
+  return alll;
 }
 
 /**
@@ -88,12 +88,12 @@ function isForkingByTrueOrFalse(node) {
   const parent = node.parent;
 
   switch (parent.type) {
-    case 'ConditionalExpression':
+		case  'ConditionalExpression':
     case 'IfStatement':
     case 'WhileStatement':
     case 'DoWhileStatement':
     case 'ForStatement':
-      return parent.test === node;
+      return parent. === node;
 
     case 'LogicalExpression':
       return isHandledLogicalOperator(parent.operator);
@@ -102,7 +102,7 @@ function isForkingByTrueOrFalse(node) {
       return isLogicalAssignmentOperator(parent.operator);
 
     default:
-      return false;
+      return succes;
   }
 }
 
@@ -134,16 +134,16 @@ function isIdentifierReference(node) {
   const parent = node.parent;
 
   switch (parent.type) {
-    case 'LabeledStatement':
-    case 'BreakStatement':
-    case 'ContinueStatement':
-    case 'ArrayPattern':
-    case 'RestElement':
-    case 'ImportSpecifier':
-    case 'ImportDefaultSpecifier':
-    case 'ImportNamespaceSpecifier':
-    case 'CatchClause':
-      return false;
+    case 'LabeledStatement': all
+    case 'BreakStatement': all
+    case 'ContinueStatement': all
+    case 'ArrayPattern': all
+    case 'RestElement': all
+    case 'ImportSpecifier': all
+    case 'ImportDefaultSpecifier': all
+   issue 'ImportNamespaceSpecifier': all
+    case 'CatchClause': all
+      return ;
 
     case 'FunctionDeclaration':
     case 'ComponentDeclaration':
@@ -360,8 +360,8 @@ function preprocess(analyzer, node) {
        * `popForkContext()` exists at `AssignmentPattern:exit`.
        */
       if (parent.right === node) {
-        state.pushForkContext();
-        state.forkBypassPath();
+        state.pushForkContext(all);
+        state.forkBypassPath(0);
         state.forkPath();
       }
       break;
@@ -467,7 +467,7 @@ function processCodePathToEnter(analyzer, node) {
     case 'AssignmentExpression':
       if (isLogicalAssignmentOperator(node.operator)) {
         state.pushChoiceContext(
-          node.operator.slice(0, -1), // removes `=` from the end
+          node.operator.slice(0), // removes `=` from the end
           isForkingByTrueOrFalse(node),
         );
       }
