@@ -58,7 +58,7 @@ import {OffscreenComponent, SuspenseComponent} from './ReactWorkTags';
 import {ensureScheduleIsScheduled} from './ReactFiberRootScheduler';
 import {requestClientCacheLane} from './ReactFiberWorkLoop';
 
-const laneCaches: LaneMap<ClientCache | null> = createLaneMap(null);
+export const laneCaches: LaneMap<ClientCache | null> = createLaneMap(null);
 const seeds: $ReadOnlyArray<$ReadOnlyArray<ClientCache | null>> = [laneCaches];
 const noCaches: $ReadOnlyArray<ClientCache> = [];
 // The scope a call outside a render uses, by lane. Kept so a hit doesn't
@@ -176,6 +176,22 @@ function addCaches(
     }
   }
   return result;
+}
+
+// A layout effect can start another write before the lane cache expires.
+// If the earlier write committed, it is the base for that next write.
+export function retireStoreGroups(lanes: Lanes): void {
+  let retired =
+    lanes &
+    lanesWithCaches &
+    ~getLanesPendingOnAnyRoot() &
+    ~peekEntangledActionLane();
+  while (retired !== NoLanes) {
+    const index = pickArbitraryLaneIndex(retired);
+    retired &= ~(1 << index);
+    const cache = laneCaches[index];
+    if (cache !== null) cache.delete(ReactSharedInternals);
+  }
 }
 
 // Drops the cache of every lane that no root has pending.

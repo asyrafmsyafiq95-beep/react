@@ -57,7 +57,9 @@ import {
   enableViewTransition,
   enableDefaultTransitionIndicator,
   disableClientCache,
+  enableStore,
 } from 'shared/ReactFeatureFlags';
+import {commitStoreReads} from './ReactFiberStore';
 import {
   FunctionComponent,
   ForwardRef,
@@ -1662,6 +1664,9 @@ function commitDeletionEffectsOnFiber(
         deletedFiber,
         nearestMountedAncestor,
       );
+      if (enableStore) {
+        commitStoreReads(deletedFiber, null);
+      }
       if (!offscreenSubtreeWasHidden) {
         commitHookLayoutUnmountEffects(
           deletedFiber,
@@ -2050,6 +2055,7 @@ function commitMutationEffectsOnFiber(
           finishedWork.return,
         );
         // TODO: Use a commitHookInsertionUnmountEffects wrapper to record timings.
+        if (enableStore) commitStoreReads(current, finishedWork);
         commitHookEffectListMount(HookInsertion | HookHasEffect, finishedWork);
         commitHookLayoutUnmountEffects(
           finishedWork,

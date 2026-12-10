@@ -14,6 +14,7 @@ import type {
   Thenable,
   RejectedThenable,
   Awaited,
+  ReactStore,
 } from 'shared/ReactTypes';
 import type {
   Fiber,
@@ -42,11 +43,13 @@ import {
   enableNoCloningMemoCache,
   enableViewTransition,
   enableGestureTransition,
+  enableStore,
 } from 'shared/ReactFeatureFlags';
 import {
   REACT_CONTEXT_TYPE,
   REACT_RECOVERABLE_TYPE,
   REACT_MEMO_CACHE_SENTINEL,
+  REACT_STORE_TYPE,
 } from 'shared/ReactSymbols';
 
 import {NoMode, StrictEffectsMode, StrictLegacyMode} from './ReactTypeOfMode';
@@ -163,6 +166,12 @@ import {requestCurrentTransition} from './ReactFiberTransition';
 import {callComponentInDEV} from './ReactFiberCallUserSpace';
 
 import {scheduleGesture} from './ReactFiberGestureScheduler';
+import {
+  didReadStores,
+  readStore,
+  getStoreReads,
+  recordStoreCompanionLane,
+} from './ReactFiberStore';
 
 export type Update<S, A> = {
   lane: Lane,
@@ -251,6 +260,9 @@ export type FunctionComponentUpdateQueue = {
   events: Array<EventFunctionPayload<any, any, any>> | null,
   stores: Array<StoreConsistencyCheck<any>> | null,
   memoCache: MemoCache | null,
+  // enableStore only: the stores read during the last render, as pairs of a
+  // store and the value that was read.
+  storeReads?: Array<mixed> | null,
 };
 
 type BasicStateAction<S> = (S => S) | S;
@@ -657,6 +669,10 @@ function finishRenderingHooks<Props, SecondArg>(
       workInProgress.dependencies._debugThenableState = thenableState;
     }
     checkIfUseWasUsedBefore(workInProgress, thenableState);
+  }
+
+  if (enableStore && didReadStores) {
+    finishStoreReads(current, workInProgress);
   }
 
   // We can assume the previous dispatcher is always this one, since we set it
@@ -1120,6 +1136,9 @@ function resetFunctionComponentUpdateQueue(
   updateQueue.lastEffect = null;
   updateQueue.events = null;
   updateQueue.stores = null;
+  if (enableStore && updateQueue.storeReads != null) {
+    updateQueue.storeReads = null;
+  }
   if (updateQueue.memoCache != null) {
     // NOTE: this function intentionally does not reset memoCache data. We reuse updateQueue for the memo
     // cache to avoid increasing the size of fibers that don't need a cache, but we don't want to reset
@@ -1136,18 +1155,25 @@ type ClientCacheCallMark = {
   hook: Hook | null,
   thenableIndex: number,
   contextDependency: mixed,
+  storeReadCount?: number,
 };
 
+// A cache hit must never skip a component's store subscription.
+let storeReadCount = 0;
+
 export function startClientCacheCall(): ClientCacheCallMark {
-  return {
+  const mark: ClientCacheCallMark = {
     hook: workInProgressHook,
     thenableIndex: thenableIndexCounter,
     contextDependency: peekLastContextDependency(),
   };
+  if (enableStore) mark.storeReadCount = storeReadCount;
+  return mark;
 }
 
 export function finishClientCacheCall(mark: ClientCacheCallMark): boolean {
   return (
+    (enableStore && mark.storeReadCount !== storeReadCount) ||
     mark.hook !== workInProgressHook ||
     mark.thenableIndex !== thenableIndexCounter ||
     mark.contextDependency !== peekLastContextDependency()
@@ -1215,6 +1241,50 @@ function useThenable<T>(thenable: Thenable<T>): T {
   return result;
 }
 
+function useStore<T>(store: ReactStore<T>): T {
+  const fiber = currentlyRenderingFiber;
+  // $FlowFixMe[invalid-compare]: This is null outside of a function component.
+  if (fiber === null) {
+    // Stores can only be read while rendering a function component.
+    throwInvalidHookError();
+  }
+  const root: FiberRoot | null = getWorkInProgressRoot();
+  if (root === null) {
+    throw new Error(
+      'Expected a work-in-progress root. This is a bug in React. Please file an issue.',
+    );
+  }
+  let componentUpdateQueue: null | FunctionComponentUpdateQueue =
+    fiber.updateQueue as any;
+  if (componentUpdateQueue === null) {
+    componentUpdateQueue = createFunctionComponentUpdateQueue();
+    fiber.updateQueue = componentUpdateQueue as any;
+  }
+  let reads = componentUpdateQueue.storeReads;
+  if (reads == null) reads = componentUpdateQueue.storeReads = [];
+  const selected = readStore(store, root);
+  const value = getIsHydrating() ? store._initial : selected;
+  storeReadCount++;
+  reads.push(store, value);
+  return value;
+}
+
+function finishStoreReads(current: Fiber | null, workInProgress: Fiber): void {
+  const prev = getStoreReads(current);
+  const next = getStoreReads(workInProgress);
+  if (prev === next) return;
+  if (prev !== null && next !== null && prev.length === next.length) {
+    let i = 0;
+    for (; i < next.length; i += 2) {
+      if (prev[i] !== next[i]) break;
+      if (!is(prev[i + 1], next[i + 1])) markWorkInProgressReceivedUpdate();
+    }
+    if (i === next.length) return;
+  }
+  markWorkInProgressReceivedUpdate();
+  workInProgress.flags |= UpdateEffect;
+}
+
 function use<T>(usable: Usable<T>): T {
   // $FlowFixMe[invalid-compare]
   if (usable !== null && typeof usable === 'object') {
@@ -1230,6 +1300,15 @@ function use<T>(usable: Usable<T>): T {
     } else if (usable.$$typeof === REACT_CONTEXT_TYPE) {
       const context: ReactContext<T> = usable as any;
       return readContext(context);
+    }
+    if (enableStore) {
+      if (usable.$$typeof === REACT_STORE_TYPE) {
+        const store: ReactStore<T> = usable as any;
+        return useStore(store);
+      }
+    } else if (usable.$$typeof === REACT_STORE_TYPE) {
+      // React can export createStore to a renderer that's built without it.
+      throw new Error('use(store) is not supported by this renderer.');
     }
   }
 
@@ -1511,6 +1590,7 @@ function updateReducerImpl<S, A>(
         markSkippedUpdateLanes(updateLane);
       } else {
         // This update does have sufficient priority.
+        if (enableStore) recordStoreCompanionLane(updateLane);
 
         // Check if this is an optimistic update.
         const revertLane = update.revertLane;
@@ -1546,6 +1626,7 @@ function updateReducerImpl<S, A>(
           // but leave it in the queue so it can be either reverted or
           // rebased in a subsequent render.
           if (isSubsetOfLanes(renderLanes, revertLane)) {
+            if (enableStore) recordStoreCompanionLane(revertLane);
             // The transition that this optimistic update is associated with
             // has finished. Pretend the update doesn't exist by skipping
             // over it.
@@ -2251,7 +2332,7 @@ function dispatchActionState<S, P>(
     // There are no pending actions; this is the first one. We can run
     // it immediately.
     actionNode.next = actionQueue.pending = actionNode;
-    runActionStateAction(actionQueue, actionNode);
+    runActionStateAction(actionQueue, actionNode, false);
   } else {
     // There's already an action running. Add to the queue.
     const first = last.next;
@@ -2263,6 +2344,7 @@ function dispatchActionState<S, P>(
 function runActionStateAction<S, P>(
   actionQueue: ActionStateQueue<S, P>,
   node: ActionStateQueueNode<S, P>,
+  wasQueued: boolean,
 ) {
   // `node.action` represents the action function at the time it was dispatched.
   // If this action was queued, it might be stale, i.e. it's not necessarily the
@@ -2350,7 +2432,20 @@ function runActionStateAction<S, P>(
   } else {
     // The original dispatch was not part of a transition.
     try {
-      const returnValue = action(prevState, payload);
+      let returnValue;
+      if (enableStore && wasQueued) {
+        // The result can still suspend. Keep unread writes in the urgent
+        // cache so a first reader can skip them along with the result.
+        const previous = ReactSharedInternals.isInQueuedAction;
+        ReactSharedInternals.isInQueuedAction = true;
+        try {
+          returnValue = action(prevState, payload);
+        } finally {
+          ReactSharedInternals.isInQueuedAction = previous;
+        }
+      } else {
+        returnValue = action(prevState, payload);
+      }
       handleActionReturnValue(actionQueue, node, returnValue);
     } catch (error) {
       onActionError(actionQueue, node, error);
@@ -2426,7 +2521,7 @@ function onActionSuccess<S, P>(
       last.next = next;
 
       // Run the next action.
-      runActionStateAction(actionQueue, next);
+      runActionStateAction(actionQueue, next, true);
     }
   }
 }

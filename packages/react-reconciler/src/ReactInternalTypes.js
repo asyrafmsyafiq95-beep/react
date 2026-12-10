@@ -470,7 +470,7 @@ export type UnitCacheHooks = {
 // One cache behind `cache()` on the client: a lane's, a waiting Suspense
 // boundary's, or hidden content's. The renderer creates and drops them; what's
 // inside belongs to the `react` package.
-export type ClientCache = WeakMap<Function, any>;
+export type ClientCache = WeakMap<Object, any>;
 
 // The caches a call to a cached function uses, in the order it reads them.
 export type ClientCacheScope = {

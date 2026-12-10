@@ -32,6 +32,8 @@ export type SharedStateClient = {
   G: null | onStartGestureTransitionFinish,
   // The client renderers' scope for `cache()` outside a render.
   C: null | (() => ClientCacheScope),
+  // True while invoking a queued non-transition useActionState callback.
+  isInQueuedAction?: boolean,
 
   // DEV-only
 
